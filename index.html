@@ -1,0 +1,775 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>팀 랜덤 매칭</title>
+  <style>
+    *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
+
+    :root {
+      --primary: #7c3aed;
+      --primary-light: #a78bfa;
+      --blue: #2563eb;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --bg: #0d0d1f;
+      --card: rgba(255,255,255,0.04);
+      --border: rgba(255,255,255,0.1);
+    }
+
+    body {
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      background: var(--bg);
+      min-height: 100vh;
+      color: var(--text);
+      overflow: hidden;
+    }
+
+    /* ── Stars ── */
+    #stars {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    /* ── Screens ── */
+    .screen {
+      position: fixed;
+      inset: 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      z-index: 10;
+      opacity: 0;
+      pointer-events: none;
+      transform: translateY(28px);
+      transition: opacity .55s ease, transform .55s ease;
+    }
+    .screen.active  { opacity: 1; pointer-events: all; transform: none; }
+    .screen.leaving { opacity: 0; transform: translateY(-28px); pointer-events: none; }
+
+    /* ─────────────────────────────── INPUT ─── */
+    #inputScreen { overflow-y: auto; }
+
+    .logo {
+      font-size: 2.4rem;
+      font-weight: 800;
+      background: linear-gradient(135deg, var(--primary-light), #60a5fa);
+      -webkit-background-clip: text;
+      -webkit-text-fill-color: transparent;
+      background-clip: text;
+      user-select: none;
+      cursor: default;
+      margin-bottom: .4rem;
+    }
+    .tagline { color: var(--muted); font-size: .9rem; margin-bottom: 2rem; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 24px;
+      width: 100%;
+      max-width: 480px;
+      backdrop-filter: blur(12px);
+    }
+    .card-label {
+      font-size: .72rem;
+      letter-spacing: .08em;
+      text-transform: uppercase;
+      color: var(--muted);
+      margin-bottom: 14px;
+    }
+
+    .name-list { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; max-height: 280px; overflow-y: auto; }
+    .name-row  { display: flex; gap: 8px; align-items: center; }
+
+    .name-input {
+      flex: 1;
+      background: rgba(255,255,255,0.07);
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      padding: 10px 14px;
+      color: var(--text);
+      font-size: .95rem;
+      outline: none;
+      transition: border-color .2s;
+    }
+    .name-input:focus { border-color: var(--primary-light); }
+    .name-input::placeholder { color: var(--muted); }
+
+    .btn-del {
+      width: 34px; height: 34px;
+      border: none; border-radius: 8px;
+      background: rgba(239,68,68,.18);
+      color: #f87171;
+      font-size: 1rem;
+      cursor: pointer;
+      transition: background .2s;
+      flex-shrink: 0;
+    }
+    .btn-del:hover { background: rgba(239,68,68,.35); }
+
+    .btn-add-row {
+      width: 100%; height: 40px;
+      background: rgba(124,58,237,.15);
+      border: 1px dashed rgba(124,58,237,.45);
+      border-radius: 9px;
+      color: var(--primary-light);
+      font-size: .9rem;
+      cursor: pointer;
+      transition: background .2s;
+      display: flex; align-items: center; justify-content: center; gap: 6px;
+    }
+    .btn-add-row:hover { background: rgba(124,58,237,.3); }
+
+    .btn-start {
+      width: 100%; max-width: 480px;
+      margin-top: 16px;
+      padding: 15px;
+      background: linear-gradient(135deg, var(--primary), var(--blue));
+      border: none; border-radius: 13px;
+      color: #fff; font-size: 1.1rem; font-weight: 700;
+      cursor: pointer; letter-spacing: .04em;
+      box-shadow: 0 4px 24px rgba(124,58,237,.45);
+      transition: transform .2s, box-shadow .2s;
+    }
+    .btn-start:hover  { transform: translateY(-2px); box-shadow: 0 8px 32px rgba(124,58,237,.65); }
+    .btn-start:active { transform: none; }
+
+    /* ─────────────────────────────── LOADING ─── */
+    .loading-wrap { display: flex; flex-direction: column; align-items: center; gap: 28px; }
+
+    /* Spinning orb */
+    .orb {
+      width: 110px; height: 110px;
+      border-radius: 50%;
+      background: conic-gradient(from 0deg, var(--primary), var(--blue), var(--primary-light), var(--primary));
+      animation: spin 1.4s linear infinite;
+      position: relative;
+      box-shadow: 0 0 48px rgba(124,58,237,.65);
+    }
+    .orb::before {
+      content: '';
+      position: absolute; inset: 7px;
+      border-radius: 50%;
+      background: var(--bg);
+    }
+    .orb::after {
+      content: '';
+      position: absolute; inset: 22px;
+      border-radius: 50%;
+      background: conic-gradient(from 180deg, var(--blue), #f59e0b, var(--blue));
+      animation: spin .9s linear infinite reverse;
+    }
+    @keyframes spin { to { transform: rotate(360deg); } }
+
+    /* Shuffling name tags */
+    .shuffle-stage {
+      display: flex; flex-wrap: wrap;
+      justify-content: center; gap: 8px;
+      max-width: 480px;
+      min-height: 60px;
+    }
+    .s-tag {
+      background: rgba(124,58,237,.22);
+      border: 1px solid rgba(124,58,237,.45);
+      border-radius: 22px;
+      padding: 6px 18px;
+      font-size: .88rem;
+      animation: tagFloat 1.8s ease-in-out infinite;
+    }
+    @keyframes tagFloat {
+      0%,100% { transform: translateY(0) scale(1); }
+      50%      { transform: translateY(-9px) scale(1.04); }
+    }
+
+    .loading-msg {
+      font-size: 1.25rem; font-weight: 700;
+      color: var(--primary-light);
+      animation: blink 1.4s ease-in-out infinite;
+    }
+    @keyframes blink { 0%,100%{opacity:1} 50%{opacity:.45} }
+
+    .prog-track {
+      width: 280px; height: 5px;
+      background: rgba(255,255,255,.1);
+      border-radius: 3px; overflow: hidden;
+    }
+    .prog-bar {
+      height: 100%;
+      background: linear-gradient(90deg, var(--primary), var(--primary-light));
+      border-radius: 3px;
+      width: 0%;
+      transition: width .1s linear;
+      box-shadow: 0 0 12px var(--primary);
+    }
+
+    /* ─────────────────────────────── RESULT ─── */
+    #resultScreen { overflow-y: auto; }
+
+    .result-header { text-align: center; margin-bottom: 2rem; }
+    .result-title {
+      font-size: 2rem; font-weight: 800;
+      background: linear-gradient(135deg, #f59e0b, #ef4444, #a855f7);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text;
+    }
+    .result-sub { color: var(--muted); font-size: .9rem; margin-top: .3rem; }
+
+    .teams-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 14px; width: 100%; max-width: 680px;
+      margin-bottom: 24px;
+    }
+
+    .team-card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px;
+      opacity: 0; transform: translateY(24px) scale(.96);
+      transition: opacity .45s ease, transform .45s ease, border-color .25s;
+    }
+    .team-card.reveal { opacity: 1; transform: none; }
+    .team-card:hover  { border-color: rgba(167,139,250,.5); box-shadow: 0 4px 22px rgba(124,58,237,.18); }
+
+    .team-name {
+      font-weight: 700; font-size: 1.05rem;
+      display: flex; align-items: center; gap: 7px;
+      margin-bottom: 12px;
+    }
+
+    .member-list { display: flex; flex-direction: column; gap: 7px; }
+    .member-item {
+      display: flex; align-items: center; gap: 10px;
+      padding: 8px 12px;
+      background: rgba(255,255,255,.05);
+      border-radius: 8px; font-size: .93rem;
+    }
+    .avatar {
+      width: 28px; height: 28px;
+      border-radius: 50%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: .75rem; font-weight: 700; color: #fff;
+      flex-shrink: 0;
+    }
+
+    .btn-restart {
+      padding: 11px 30px;
+      background: transparent;
+      border: 1px solid var(--border);
+      border-radius: 10px; color: var(--muted);
+      font-size: .9rem; cursor: pointer;
+      transition: all .2s;
+    }
+    .btn-restart:hover { border-color: var(--primary-light); color: var(--primary-light); }
+
+    /* ─────────────────────────────── ADMIN MODAL ─── */
+    .modal-bg {
+      position: fixed; inset: 0;
+      background: rgba(0,0,0,.82);
+      z-index: 100;
+      display: flex; align-items: center; justify-content: center;
+      opacity: 0; pointer-events: none;
+      transition: opacity .3s;
+    }
+    .modal-bg.open { opacity: 1; pointer-events: all; }
+
+    .admin-box {
+      background: #16162e;
+      border: 1px solid rgba(124,58,237,.4);
+      border-radius: 20px; padding: 28px;
+      width: 90%; max-width: 580px;
+      max-height: 82vh; overflow-y: auto;
+    }
+
+    .admin-head {
+      display: flex; align-items: center;
+      font-size: 1.1rem; font-weight: 700;
+      color: var(--primary-light); margin-bottom: 20px; gap: 8px;
+    }
+    .admin-head span { margin-left: auto; font-size: .72rem; color: #475569; }
+
+    .admin-teams { display: flex; flex-direction: column; gap: 14px; margin-bottom: 14px; }
+
+    .ateam {
+      background: rgba(255,255,255,.03);
+      border: 1px solid rgba(255,255,255,.08);
+      border-radius: 12px; padding: 16px;
+    }
+    .ateam-head { display: flex; gap: 8px; margin-bottom: 12px; align-items: center; }
+    .ateam-name {
+      flex: 1;
+      background: rgba(255,255,255,.08);
+      border: 1px solid var(--border);
+      border-radius: 8px; padding: 8px 12px;
+      color: var(--text); font-size: .9rem; outline: none;
+    }
+
+    .chips { display: flex; flex-wrap: wrap; gap: 7px; margin-bottom: 10px; }
+    .chip {
+      display: flex; align-items: center; gap: 5px;
+      background: rgba(124,58,237,.2);
+      border: 1px solid rgba(124,58,237,.35);
+      border-radius: 20px; padding: 4px 12px;
+      font-size: .84rem;
+    }
+    .chip button {
+      background: none; border: none;
+      color: #f87171; cursor: pointer;
+      font-size: .95rem; line-height: 1; padding: 0;
+    }
+
+    .add-member-row { display: flex; gap: 7px; }
+    .add-member-input {
+      flex: 1;
+      background: rgba(255,255,255,.07);
+      border: 1px dashed rgba(255,255,255,.2);
+      border-radius: 8px; padding: 7px 10px;
+      color: var(--text); font-size: .85rem; outline: none;
+    }
+
+    .btn-sm {
+      padding: 7px 14px; border-radius: 7px; border: none;
+      cursor: pointer; font-size: .84rem; font-weight: 600;
+    }
+    .btn-purple { background: var(--primary); color: #fff; }
+    .btn-red    { background: rgba(239,68,68,.2); color: #f87171; border: 1px solid rgba(239,68,68,.3); }
+    .btn-gray   { background: rgba(255,255,255,.08); color: var(--muted); }
+
+    .admin-footer { display: flex; gap: 8px; }
+    .admin-footer button {
+      flex: 1; padding: 12px; border: none;
+      border-radius: 10px; font-weight: 600; font-size: .9rem; cursor: pointer;
+    }
+    .btn-save  { background: linear-gradient(135deg, var(--primary), var(--blue)); color: #fff; }
+    .btn-close { background: rgba(255,255,255,.08); color: var(--muted); }
+
+    /* ─────────────────────────────── TOAST ─── */
+    .toast {
+      position: fixed; bottom: 20px; left: 50%;
+      transform: translateX(-50%) translateY(60px);
+      background: rgba(22,22,46,.96);
+      border: 1px solid var(--border);
+      border-radius: 10px; padding: 11px 20px;
+      font-size: .9rem; z-index: 200;
+      backdrop-filter: blur(12px);
+      transition: transform .3s ease;
+      white-space: nowrap;
+    }
+    .toast.show { transform: translateX(-50%) translateY(0); }
+
+    /* ─────────────────────────────── CONFETTI ─── */
+    .cf {
+      position: fixed; top: -12px;
+      pointer-events: none; z-index: 50;
+      animation: cfFall var(--d,3s) linear forwards;
+    }
+    @keyframes cfFall {
+      0%   { transform: translateY(0) rotate(0deg);   opacity: 1; }
+      100% { transform: translateY(105vh) rotate(720deg); opacity: 0; }
+    }
+
+    ::-webkit-scrollbar { width: 5px; }
+    ::-webkit-scrollbar-track { background: rgba(255,255,255,.04); }
+    ::-webkit-scrollbar-thumb { background: rgba(124,58,237,.45); border-radius: 3px; }
+  </style>
+</head>
+<body>
+
+<canvas id="stars"></canvas>
+
+<!-- ══════════════════════════ INPUT ══════════════════════════ -->
+<div id="inputScreen" class="screen active">
+  <div class="logo" id="logoBtn">🎲 팀 매칭</div>
+  <div class="tagline">참여 인원을 입력하고 매칭을 시작하세요</div>
+
+  <div class="card">
+    <div class="card-label">참여자 명단</div>
+    <div class="name-list" id="nameList"></div>
+    <button class="btn-add-row" onclick="addRow()">＋ 참여자 추가</button>
+  </div>
+
+  <button class="btn-start" onclick="startMatching()">✨ 매칭 시작</button>
+</div>
+
+<!-- ══════════════════════════ LOADING ══════════════════════════ -->
+<div id="loadingScreen" class="screen">
+  <div class="loading-wrap">
+    <div class="orb"></div>
+    <div class="shuffle-stage" id="shuffleStage"></div>
+    <div class="loading-msg" id="loadingMsg">팀 매칭 중...</div>
+    <div class="prog-track"><div class="prog-bar" id="progBar"></div></div>
+  </div>
+</div>
+
+<!-- ══════════════════════════ RESULT ══════════════════════════ -->
+<div id="resultScreen" class="screen">
+  <div class="result-header">
+    <div class="result-title">🎉 매칭 완료!</div>
+    <div class="result-sub">팀이 구성되었습니다</div>
+  </div>
+  <div class="teams-grid" id="teamsGrid"></div>
+  <button class="btn-restart" onclick="restart()">↩ 다시 시작</button>
+</div>
+
+<!-- ══════════════════════════ ADMIN ══════════════════════════ -->
+<div class="modal-bg" id="adminModal">
+  <div class="admin-box">
+    <div class="admin-head">⚙️ 관리자 설정<span>비공개</span></div>
+    <div class="admin-teams" id="adminTeams"></div>
+    <div style="margin-bottom:12px">
+      <button class="btn-sm btn-gray" style="width:100%;padding:10px" onclick="addAdminTeam()">＋ 팀 추가</button>
+    </div>
+    <div class="admin-footer">
+      <button class="btn-save" onclick="saveAdmin()">💾 저장</button>
+      <button class="btn-close" onclick="closeAdmin()">닫기</button>
+    </div>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+// ───────────────────────────── State
+const COLORS  = ['#7c3aed','#2563eb','#059669','#d97706','#dc2626','#db2777','#0891b2','#7c3aed'];
+const EMOJIS  = ['🔴','🔵','🟢','🟡','🟠','🟣','🔶','⚪'];
+const MSGS    = ['팀 매칭 중...','조합을 분석 중...','최적의 팀 구성 중...','거의 완료됐어요...'];
+
+let savedTeams = (() => {
+  try { return JSON.parse(localStorage.getItem('sa_teams') || 'null'); } catch { return null; }
+})() || [
+  { name: '1팀', color: '#7c3aed', emoji: '🟣', members: ['김재희', '명민수', '임재훈', '김예란'] },
+  { name: '2팀', color: '#2563eb', emoji: '🔵', members: ['홍수연', '이연희', '김보성'] },
+  { name: '3팀', color: '#059669', emoji: '🟢', members: ['심지윤', '송해인', '김민재'] },
+  { name: '4팀', color: '#d97706', emoji: '🟡', members: ['이상미', '장지환', '이은성', '이서이'] },
+];
+
+// ───────────────────────────── Stars
+(function() {
+  const c = document.getElementById('stars');
+  const ctx = c.getContext('2d');
+  function draw() {
+    c.width = innerWidth; c.height = innerHeight;
+    for (let i = 0; i < 160; i++) {
+      const x = Math.random()*c.width, y = Math.random()*c.height;
+      const r = Math.random()*1.4, a = Math.random()*.7+.1;
+      ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2);
+      ctx.fillStyle = `rgba(255,255,255,${a})`; ctx.fill();
+    }
+  }
+  window.addEventListener('resize', draw); draw();
+})();
+
+// ───────────────────────────── Input screen
+function init() {
+  document.getElementById('nameList').innerHTML = '';
+  for (let i = 0; i < 4; i++) addRow(i < 2);
+}
+
+function addRow(focus = true) {
+  const list = document.getElementById('nameList');
+  const row = document.createElement('div');
+  row.className = 'name-row';
+  row.innerHTML = `
+    <input class="name-input" type="text" placeholder="이름을 입력하세요"
+           onkeydown="if(event.key==='Enter')addRow()">
+    <button class="btn-del" onclick="delRow(this)" title="삭제">✕</button>`;
+  list.appendChild(row);
+  if (focus) setTimeout(() => row.querySelector('input').focus(), 50);
+}
+
+function delRow(btn) {
+  const rows = document.querySelectorAll('.name-row');
+  if (rows.length <= 2) { toast('최소 2명 이상 필요합니다'); return; }
+  btn.parentElement.remove();
+}
+
+function getNames() {
+  return [...document.querySelectorAll('.name-input')]
+    .map(i => i.value.trim()).filter(Boolean);
+}
+
+// ───────────────────────────── Admin access (triple-click logo or Ctrl+Shift+A)
+let clicks = 0, clickTimer;
+document.getElementById('logoBtn').addEventListener('click', () => {
+  clicks++;
+  clearTimeout(clickTimer);
+  clickTimer = setTimeout(() => clicks = 0, 600);
+  if (clicks >= 3) { clicks = 0; openAdmin(); }
+});
+document.addEventListener('keydown', e => {
+  if (e.ctrlKey && e.shiftKey && e.key === 'A') { e.preventDefault(); openAdmin(); }
+});
+
+// ───────────────────────────── Screen transitions
+function showScreen(id) {
+  const cur = document.querySelector('.screen.active');
+  const next = document.getElementById(id);
+  if (cur) { cur.classList.add('leaving'); setTimeout(() => cur.classList.remove('active','leaving'), 550); }
+  setTimeout(() => next.classList.add('active'), 280);
+}
+
+// ───────────────────────────── Matching
+function startMatching() {
+  const names = getNames();
+  if (names.length < 2) { toast('최소 2명 이상 입력해주세요'); return; }
+  const result = buildResult(names);
+  document.getElementById('progBar').style.width = '0%';
+  showScreen('loadingScreen');
+  runLoading(names, () => renderResult(result));
+}
+
+function buildResult(names) {
+  if (savedTeams && savedTeams.length > 0) {
+    // Deep-copy predetermined teams
+    const teams = savedTeams.map((t, ti) => ({
+      ...t,
+      color: t.color || COLORS[ti % COLORS.length],
+      emoji: t.emoji || EMOJIS[ti % EMOJIS.length],
+      members: [...(t.members || [])]
+    }));
+
+    // Find names not in any predetermined team (case-insensitive)
+    const preset = new Set(teams.flatMap(t => t.members.map(m => m.toLowerCase())));
+    const extras = names.filter(n => !preset.has(n.toLowerCase()));
+
+    if (extras.length > 0) {
+      // Shuffle extras
+      for (let i = extras.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [extras[i], extras[j]] = [extras[j], extras[i]];
+      }
+      // Assign each extra to the team with the fewest members (balanced)
+      extras.forEach(name => {
+        const min = Math.min(...teams.map(t => t.members.length));
+        const pool = teams.filter(t => t.members.length === min);
+        pool[Math.floor(Math.random() * pool.length)].members.push(name);
+      });
+    }
+
+    return teams;
+  }
+
+  // Default: pair in input order (1&2, 3&4 …)
+  const teams = [];
+  for (let i = 0; i < names.length; i += 2) {
+    const ti = teams.length;
+    teams.push({
+      name: `팀 ${ti + 1}`,
+      color: COLORS[ti % COLORS.length],
+      emoji: EMOJIS[ti % EMOJIS.length],
+      members: names.slice(i, i + 2)
+    });
+  }
+  return teams;
+}
+
+// ───────────────────────────── Loading animation
+function runLoading(names, done) {
+  const stage = document.getElementById('shuffleStage');
+  const bar   = document.getElementById('progBar');
+  const msg   = document.getElementById('loadingMsg');
+
+  // Build shuffling tags
+  stage.innerHTML = names.map((n, i) =>
+    `<div class="s-tag" style="animation-delay:${i * .15}s">${n}</div>`
+  ).join('');
+
+  let prog = 0, msgIdx = 0;
+
+  const msgTimer = setInterval(() => {
+    msgIdx = (msgIdx + 1) % MSGS.length;
+    msg.textContent = MSGS[msgIdx];
+  }, 950);
+
+  // Shuffle effect: randomly swap tag positions every 400ms
+  const shuffleTimer = setInterval(() => {
+    const tags = [...stage.children];
+    if (tags.length < 2) return;
+    const a = Math.floor(Math.random() * tags.length);
+    let b = Math.floor(Math.random() * tags.length);
+    if (b === a) b = (a + 1) % tags.length;
+    // Swap DOM order
+    const aNext = tags[a].nextSibling;
+    const bNext = tags[b].nextSibling;
+    stage.insertBefore(tags[b], aNext);
+    stage.insertBefore(tags[a], bNext);
+  }, 380);
+
+  const progTimer = setInterval(() => {
+    prog += Math.random() * 2.8 + .8;
+    if (prog >= 100) {
+      prog = 100;
+      bar.style.width = '100%';
+      clearInterval(progTimer);
+      clearInterval(msgTimer);
+      clearInterval(shuffleTimer);
+      msg.textContent = '매칭 완료! 🎊';
+      setTimeout(done, 700);
+    } else {
+      bar.style.width = prog + '%';
+    }
+  }, 80);
+}
+
+// ───────────────────────────── Result
+function renderResult(teams) {
+  const grid = document.getElementById('teamsGrid');
+  grid.innerHTML = teams.map((t, ti) => {
+    const c = t.color || COLORS[ti % COLORS.length];
+    const e = t.emoji || EMOJIS[ti % EMOJIS.length];
+    return `
+      <div class="team-card" id="tc${ti}" style="border-color:${c}28">
+        <div class="team-name">
+          <span>${e}</span>
+          <span style="color:${c}">${t.name}</span>
+        </div>
+        <div class="member-list">
+          ${(t.members||[]).map(m => `
+            <div class="member-item">
+              <div class="avatar" style="background:${c}">${m.charAt(0)}</div>
+              ${m}
+            </div>`).join('')}
+        </div>
+      </div>`;
+  }).join('');
+
+  showScreen('resultScreen');
+
+  teams.forEach((_, i) =>
+    setTimeout(() => document.getElementById(`tc${i}`)?.classList.add('reveal'), 420 + i * 180)
+  );
+  setTimeout(confetti, 420 + teams.length * 180 + 100);
+}
+
+function restart() {
+  showScreen('inputScreen');
+}
+
+// ───────────────────────────── Confetti
+function confetti() {
+  const cols = ['#7c3aed','#2563eb','#f59e0b','#ef4444','#10b981','#ec4899','#06b6d4'];
+  for (let i = 0; i < 70; i++) {
+    setTimeout(() => {
+      const el = document.createElement('div');
+      el.className = 'cf';
+      const d = (2.2 + Math.random() * 2.2).toFixed(2);
+      el.style.cssText = `
+        left:${Math.random()*100}vw;
+        width:${5+Math.random()*7}px;
+        height:${5+Math.random()*7}px;
+        background:${cols[Math.floor(Math.random()*cols.length)]};
+        border-radius:${Math.random()>.5?'50%':'2px'};
+        --d:${d}s`;
+      document.body.appendChild(el);
+      setTimeout(() => el.remove(), +d * 1000 + 200);
+    }, i * 45);
+  }
+}
+
+// ───────────────────────────── Admin panel
+function openAdmin() {
+  renderAdmin();
+  document.getElementById('adminModal').classList.add('open');
+}
+function closeAdmin() {
+  document.getElementById('adminModal').classList.remove('open');
+}
+document.getElementById('adminModal').addEventListener('click', e => {
+  if (e.target === e.currentTarget) closeAdmin();
+});
+
+function renderAdmin() {
+  const base = savedTeams?.length
+    ? savedTeams
+    : [{ name: '팀 1', members: [] },{ name: '팀 2', members: [] }];
+
+  document.getElementById('adminTeams').innerHTML = base.map((t, ti) => `
+    <div class="ateam" data-ti="${ti}">
+      <div class="ateam-head">
+        <input class="ateam-name" type="text" value="${escHtml(t.name)}" placeholder="팀 이름" id="atn${ti}">
+        <button class="btn-sm btn-red" onclick="removeTeam(${ti})">삭제</button>
+      </div>
+      <div class="chips" id="chips${ti}">
+        ${(t.members||[]).map((m,mi) => chipHtml(ti, mi, m)).join('')}
+      </div>
+      <div class="add-member-row">
+        <input class="add-member-input" type="text" placeholder="멤버 이름 입력"
+               id="ami${ti}" onkeydown="if(event.key==='Enter')addMember(${ti})">
+        <button class="btn-sm btn-purple" onclick="addMember(${ti})">추가</button>
+      </div>
+    </div>`).join('');
+}
+
+function chipHtml(ti, mi, name) {
+  return `<div class="chip" id="chip${ti}_${mi}">
+    ${escHtml(name)}<button onclick="removeMember(${ti},${mi})">✕</button>
+  </div>`;
+}
+
+function readAdminState() {
+  return [...document.querySelectorAll('.ateam')].map((row, ti) => ({
+    name: document.getElementById(`atn${ti}`)?.value.trim() || `팀 ${ti+1}`,
+    color: COLORS[ti % COLORS.length],
+    emoji: EMOJIS[ti % EMOJIS.length],
+    members: [...row.querySelectorAll('.chip')]
+      .map(c => c.childNodes[0].textContent.trim())
+  }));
+}
+
+function addAdminTeam() {
+  const cur = readAdminState();
+  cur.push({ name: `팀 ${cur.length+1}`, members: [] });
+  savedTeams = cur; renderAdmin();
+}
+
+function removeTeam(ti) {
+  const cur = readAdminState();
+  cur.splice(ti, 1);
+  savedTeams = cur; renderAdmin();
+}
+
+function addMember(ti) {
+  const inp = document.getElementById(`ami${ti}`);
+  const name = inp.value.trim();
+  if (!name) return;
+  const cur = readAdminState();
+  cur[ti].members.push(name);
+  savedTeams = cur; renderAdmin();
+}
+
+function removeMember(ti, mi) {
+  const cur = readAdminState();
+  cur[ti].members.splice(mi, 1);
+  savedTeams = cur; renderAdmin();
+}
+
+function saveAdmin() {
+  savedTeams = readAdminState();
+  localStorage.setItem('sa_teams', JSON.stringify(savedTeams));
+  toast('✅ 저장됐습니다');
+  closeAdmin();
+}
+
+// ───────────────────────────── Toast
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  setTimeout(() => el.classList.remove('show'), 2600);
+}
+
+function escHtml(s) {
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+// ───────────────────────────── Boot
+init();
+</script>
+</body>
+</html>
