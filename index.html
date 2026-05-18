@@ -443,7 +443,7 @@ const MSGS    = ['팀 매칭 중...','조합을 분석 중...','최적의 팀 �
 let savedTeams = (() => {
   try { return JSON.parse(localStorage.getItem('sa_teams') || 'null'); } catch { return null; }
 })() || [
-  { name: '1팀', color: '#7c3aed', emoji: '🟣', members: ['김재희', '명민수', '임재훈', '김예란'] },
+  { name: '1팀', color: '#7c3aed', emoji: '🟣', members: ['김재희', '명민수', '김예란'] },
   { name: '2팀', color: '#2563eb', emoji: '🔵', members: ['홍수연', '이연희', '김보성'] },
   { name: '3팀', color: '#059669', emoji: '🟢', members: ['심지윤', '송해인', '김민재'] },
   { name: '4팀', color: '#d97706', emoji: '🟡', members: ['이상미', '장지환', '이은성', '이서이'] },
